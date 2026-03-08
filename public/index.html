@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>GTRX Dispatch Admin</title>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0A0A1A; color: #fff; padding: 20px; }
+    h1 { color: #E94560; }
+    .container { display: flex; gap: 20px; flex-wrap: wrap; }
+    .panel { background: #1E1E2E; padding: 20px; border-radius: 12px; flex: 1; min-width: 300px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+    input, select, button { display: block; width: 100%; padding: 10px; margin-bottom: 10px; border-radius: 6px; border: 1px solid #333355; background: #2A2A3E; color: #fff; box-sizing: border-box; }
+    button { background: #4CAF50; border: none; font-weight: bold; cursor: pointer; transition: 0.2s; }
+    button:hover { background: #45a049; }
+    ul { list-style: none; padding: 0; }
+    li { background: #2A2A3E; padding: 10px; margin-bottom: 5px; border-radius: 6px; display: flex; justify-content: space-between; }
+    .status { color: #888AAA; font-size: 12px; }
+    #log { font-family: monospace; font-size: 12px; background: #000; padding: 10px; height: 150px; overflow-y: auto; border-radius: 6px; color: #4CAF50; }
+  </style>
+</head>
+<body>
+
+  <h1>🚕 GTRX Dispatch Dashboard</h1>
+
+  <div class="container">
+    <!-- Dispatch Form -->
+    <div class="panel">
+      <h2>🆕 Dispatch Ride</h2>
+      <form id="dispatchForm">
+        <label>Driver</label>
+        <select id="driverSelect">
+          <option value="">Broadcast to All Drivers</option>
+        </select>
+        
+        <label>Pickup Location</label>
+        <input type="text" id="pickup" required placeholder="e.g. Dhaka, Motijheel">
+        
+        <label>Destination</label>
+        <input type="text" id="destination" required placeholder="e.g. Dhaka, Gulshan">
+        
+        <label>Fare (Tk)</label>
+        <input type="number" id="fare" placeholder="150" value="150">
+        
+        <button type="submit">🚀 Send Ride Request</button>
+      </form>
+    </div>
+
+    <!-- Active Drivers -->
+    <div class="panel">
+      <h2>🟢 Connected Drivers (<span id="driverCount">0</span>)</h2>
+      <ul id="driverList">
+        <li style="justify-content:center;color:#888AAA">No drivers connected</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top: 20px;">
+    <h2>📜 System Log</h2>
+    <div id="log"></div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const logDiv = document.getElementById('log');
+    
+    function log(msg) {
+      const p = document.createElement('div');
+      p.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      logDiv.prepend(p);
+    }
+
+    socket.on('connect', () => { log('Connected to server as Admin'); });
+
+    // Listen for driver updates
+    socket.on('driver_list_update', (data) => {
+      document.getElementById('driverCount').innerText = data.count;
+      const list = document.getElementById('driverList');
+      const select = document.getElementById('driverSelect');
+      
+      list.innerHTML = '';
+      select.innerHTML = '<option value="">Broadcast to All Drivers</option>';
+      
+      if (data.count === 0) {
+        list.innerHTML = '<li style="justify-content:center;color:#888AAA">No drivers connected</li>';
+        return;
+      }
+      
+      data.drivers.forEach(d => {
+        list.innerHTML += `<li><span>🚗 ${d.name} <br><small class="status">ID: ${d.driverId}</small></span></li>`;
+        select.innerHTML += `<option value="${d.driverId}">${d.name} (${d.driverId})</option>`;
+      });
+      log(`Driver list updated. Total: ${data.count}`);
+    });
+
+    socket.on('ride_status_update', (data) => {
+      log(`Ride ${data.rideId} was ${data.status.toUpperCase()} by socket ${data.driverSocketId}`);
+    });
+
+    // Form submission
+    document.getElementById('dispatchForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        driverId: document.getElementById('driverSelect').value || undefined,
+        pickup: document.getElementById('pickup').value,
+        destination: document.getElementById('destination').value,
+        fare: document.getElementById('fare').value,
+      };
+
+      try {
+        const res = await fetch('/api/dispatch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+        log(`API Response: ${result.message}`);
+      } catch (err) {
+        log(`API Error: ${err.message}`);
+      }
+    });
+
+    // Fetch initial driver list
+    fetch('/api/drivers').then(r => r.json()).then(data => {
+      // Simulate socket event to render
+      if(data.count > 0) socket.emit('driver_list_update', data);
+    });
+  </script>
+</body>
+</html>
